@@ -8,9 +8,9 @@ flipping effort levels and stop paying for reasoning on prompts that didn't
 need it.
 
 > **Status:** validated at 88% accuracy on a 100-case synthetic set, ~450ms
-> median latency, ~$0.00006 per classification. Ships in **dry-run** by
-> default — it shows its decision without changing your effort level until you
-> opt in.
+> median latency, ~$0.00006 per classification. Ships **live** by default —
+> it sets the thinking level on every prompt. Set `APPLY = false` in the file
+> (or run without `--apply-effort`) to validate in dry-run first.
 
 ## How it works
 
@@ -97,12 +97,13 @@ const APPLY = false;              // false = dry-run, true = live
 ```
 
 **Dry-run vs live:**
-- `APPLY = false` (default): classifies, shows the decision in the status line
-  and a toast, but does **not** change your thinking level. Your
+- `APPLY = true` (default): classifies and applies the level via `pi.setThinkingLevel()`.
+- `APPLY = false`: classifies, shows the decision in the status line and a
+  toast, but does **not** change your thinking level. Your
   `defaultThinkingLevel` stays in effect. Use this to validate the classifier
   against your real prompts before trusting it.
-- `APPLY = true`: classifies and applies the level via `pi.setThinkingLevel()`.
-- Or go live without editing the file: `pi --apply-effort`.
+- You can also toggle without editing the file: `pi --apply-effort` forces
+  live; there's no flag to force dry-run, so flip the const for that.
 
 ## Usage
 

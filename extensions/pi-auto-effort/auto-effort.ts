@@ -5,9 +5,9 @@
  * z-ai/glm-4.7-flash to assess the cognitive demand of the user's prompt,
  * then maps it to a Pi thinking level: off | medium | high.
  *
- * DRY-RUN by default (APPLY = false): classifies and shows the decision in
- * the status line, but does NOT change the thinking level. Set APPLY = true
- * (or run with --apply-effort) to let it set the level live.
+ * LIVE by default (APPLY = true): classifies and APPLIES the decision via
+ * pi.setThinkingLevel(). Set APPLY = false (or run without --apply-effort)
+ * to revert to dry-run.
  *
  * Design notes (frozen from testing — see test/):
  *  - Flash at effort "none": the system-prompt rules carry the reasoning;
@@ -37,7 +37,7 @@ const EFFORT = "none";            // no-thinking — rules do the reasoning
 const MAX_TOKENS = 1024;
 const TIMEOUT_MS = 8000;          // fail fast, fall back to medium
 const FALLBACK = "medium" as const;
-const APPLY = false;              // DRY-RUN: set true to actually set thinking level
+const APPLY = true;               // LIVE: classifier sets the thinking level
 
 const VALID = new Set(["off", "medium", "high"]);
 const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
