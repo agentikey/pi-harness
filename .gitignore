@@ -11,3 +11,7 @@ node_modules/
 *.log
 .env
 .env.*
+
+# Personal extensions kept OUT of this public repo (not for distribution)
+cmux-session.ts
+full-path-footer.ts

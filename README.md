@@ -10,6 +10,7 @@ README and is installable independently.
 |-----------|--------------|
 | [pi-auto-effort](extensions/pi-auto-effort/) | Classifies each prompt with a fast no-thinking model and sets the main model's thinking effort automatically — `off` / `medium` / `high`. Avoids burning reasoning tokens on trivial prompts and escalates deep work to high. |
 | [pi-todos](extensions/pi-todos/) | A global, persistent todo list for pi — footer status count, interactive `/todo` modal, quick `/todo` command, and an LLM-callable `todo` tool. Local-first JSON store, no network. |
+| [pi-cost](extensions/pi-cost/) | Live per-session cost in the footer — pi's estimate plus OpenRouter's *actual* charge and cache savings, reconciled in the background. Includes a `reconcile.mjs` CLI for historical estimate-vs-actual by provider / model / day. |
 
 ## Installing an extension
 

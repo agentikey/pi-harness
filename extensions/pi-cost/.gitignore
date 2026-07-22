@@ -1,0 +1,5 @@
+# cached OpenRouter generation lookups (regenerable) — never commit
+.cache/
+
+# debug sink (COST_FOOTER_DEBUG) writes to the OS temp dir, but ignore any stray copies
+*.debug.log
