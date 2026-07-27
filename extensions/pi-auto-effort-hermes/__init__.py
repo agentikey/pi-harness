@@ -12,6 +12,11 @@ Slash commands:
 
 Levels map to Hermes' ``parse_reasoning_effort`` vocabulary directly.
 Fallback on any error/timeout/parse failure: medium.
+
+The classifier runs in a background thread so it never blocks the turn
+pipeline. If the result isn't ready by the time the middleware fires
+(~1-2s later), the middleware falls back to the config default and the
+classification is recorded for the tally but not applied.
 """
 
 from __future__ import annotations
@@ -114,8 +119,12 @@ class _State:
     def __init__(self):
         self.mode = "auto"          # "auto" or "pinned:<level>"
         self.pinned_level: Optional[str] = None
-        # Per-turn classification result (set by pre_llm_call, read by middleware)
+        # Per-turn classification: set by pre_llm_call (via background thread),
+        # read by middleware. ``_classify_event`` signals when the result is
+        # ready. ``_classify_result`` holds the outcome.
         self.pending_effort: Optional[str] = None
+        self._classify_event: Optional[threading.Event] = None
+        self._classify_started: bool = False
         # Tallies
         self.tally = {"none": 0, "medium": 0, "high": 0, "errors": 0}
         # Last classification details
@@ -219,14 +228,23 @@ def _classify(prompt: str, api_key: str) -> Dict[str, Any]:
 
 
 # ─── pre_llm_call hook ───────────────────────────────────────────────────
+
+# How long the middleware waits for the background classifier to finish
+# before giving up and falling back to the config default. Tuned so a
+# normal ~600ms classification is ready by the time the middleware fires,
+# but a slow/hung classifier (8s+) doesn't stall the turn.
+_CLASSIFY_GRACE_MS = 1500
+
+
 def _on_pre_llm_call(
     user_message: str = "",
     **kwargs: Any,
 ) -> Optional[Dict[str, Any]]:
-    """Classify the prompt and stash the effort level for the middleware.
+    """Kick off the classifier in a background thread.
 
     This fires once per user turn (before the LLM is called). The middleware
-    then reads the stashed level when building the actual API request.
+    then reads the result (with a grace wait) when building the actual API
+    request.
 
     We do NOT inject context into the user message — we return None so the
     hook result is ignored by the context-injection machinery. The effort
@@ -235,6 +253,11 @@ def _on_pre_llm_call(
     prompt = (user_message or "").strip()
 
     with _state_lock:
+        # Reset per-turn state
+        _state._classify_event = None
+        _state._classify_started = False
+        _state.pending_effort = None
+
         # Manual pin: skip classification entirely
         if _state.pinned_level:
             _state.pending_effort = _state.pinned_level
@@ -260,7 +283,7 @@ def _on_pre_llm_call(
             _state.tally[FALLBACK] = _state.tally.get(FALLBACK, 0) + 1
             return None
 
-    # Classify (outside the lock to avoid blocking during the API call)
+    # Resolve the API key outside the lock
     api_key = _load_api_key()
     if not api_key:
         with _state_lock:
@@ -275,20 +298,34 @@ def _on_pre_llm_call(
             _state.tally["errors"] += 1
         return None
 
-    result = _classify(prompt, api_key)
+    # Fire the classifier in a background thread. The middleware will
+    # wait up to _CLASSIFY_GRACE_MS for the result; if it's not ready,
+    # it falls back to the config default and the classification is
+    # recorded for the tally but not applied to this turn.
+    event = threading.Event()
+
+    def _bg_classify():
+        result = _classify(prompt, api_key)
+        with _state_lock:
+            _state.pending_effort = result["level"]
+            _state.last = {
+                "prompt": prompt[:200],
+                "level": result["level"],
+                "ms": result["ms"],
+                "ok": result["ok"],
+                "error": result["error"],
+            }
+            _state.tally[result["level"]] = _state.tally.get(result["level"], 0) + 1
+            if not result["ok"]:
+                _state.tally["errors"] += 1
+            event.set()
 
     with _state_lock:
-        _state.pending_effort = result["level"]
-        _state.last = {
-            "prompt": prompt[:200],
-            "level": result["level"],
-            "ms": result["ms"],
-            "ok": result["ok"],
-            "error": result["error"],
-        }
-        _state.tally[result["level"]] = _state.tally.get(result["level"], 0) + 1
-        if not result["ok"]:
-            _state.tally["errors"] += 1
+        _state._classify_event = event
+        _state._classify_started = True
+
+    thread = threading.Thread(target=_bg_classify, daemon=True)
+    thread.start()
 
     return None  # no context injection — effort flows via middleware
 
@@ -308,14 +345,27 @@ def _on_llm_request_middleware(
     level per request — equivalent to Pi's pi.setThinkingLevel().
     """
     with _state_lock:
+        event = _state._classify_event
+        started = _state._classify_started
+        # If pin or empty-skip or no-api-key, effort is already set
         effort = _state.pending_effort
-        # Consume: a classification applies to one API call only.
-        # On multi-call turns (tool loops), subsequent calls use the
-        # config default unless pre_llm_call fires again.
+
+    # If a background classification is in flight, wait up to the grace
+    # period for it to finish. This keeps the turn non-blocking while
+    # still applying the classification in the common case (~600ms).
+    if event is not None and effort is None and started:
+        event.wait(timeout=_CLASSIFY_GRACE_MS / 1000)
+        with _state_lock:
+            effort = _state.pending_effort
+
+    # Consume: a classification applies to one API call only.
+    with _state_lock:
         _state.pending_effort = None
+        _state._classify_event = None
+        _state._classify_started = False
 
     if not effort:
-        return None  # no classification — let the default through
+        return None  # no classification ready — let the default through
 
     # Build the modified request
     modified = json.loads(json.dumps(request))  # deep copy via JSON
