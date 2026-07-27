@@ -211,6 +211,12 @@ that harness and prompt set.
 - **Thread-safe state.** Uses a `threading.Lock` to protect the
   classification state, since Hermes may call hooks and middleware from
   different threads.
+- **Core fix required.** The TUI gateway (desktop app / dashboard) had a
+  hardcoded redirect: `/effort` returned "Use /reasoning" before the
+  plugin could fire. Fixed by moving plugin command dispatch above the
+  live-direct redirect layer in `tui_gateway/server.py` (commit
+  `0fe3dfa00` on the Hermes repo). The CLI was unaffected — it already
+  checked plugin commands before built-in prefix matching.
 
 ## Tuning the rules
 
