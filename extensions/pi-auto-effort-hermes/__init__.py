@@ -319,6 +319,11 @@ def _on_pre_llm_call(
             if not result["ok"]:
                 _state.tally["errors"] += 1
             event.set()
+        logger.info(
+            "auto-effort classified: %r -> %s (%dms, ok=%s)%s",
+            prompt[:80], result["level"], result["ms"], result["ok"],
+            f" — {result['error']}" if result["error"] else "",
+        )
 
     with _state_lock:
         _state._classify_event = event
@@ -365,7 +370,10 @@ def _on_llm_request_middleware(
         _state._classify_started = False
 
     if not effort:
+        logger.info("auto-effort middleware: no classification ready, using config default")
         return None  # no classification ready — let the default through
+
+    logger.info("auto-effort middleware: applying effort=%s", effort)
 
     # Build the modified request
     modified = json.loads(json.dumps(request))  # deep copy via JSON
