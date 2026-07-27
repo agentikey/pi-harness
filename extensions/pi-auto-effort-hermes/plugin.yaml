@@ -1,0 +1,8 @@
+name: auto-effort
+version: "1.0.0"
+description: "Classify each prompt's cognitive demand via a fast flash-model call and set reasoning_effort per turn. Slash: /effort [auto|none|low|medium|high|xhigh|max|ultra] — pin a level or return to auto."
+author: "Omar (@omarthewise)"
+hooks:
+  - pre_llm_call
+middleware:
+  - llm_request
